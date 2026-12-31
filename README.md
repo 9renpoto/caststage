@@ -46,7 +46,7 @@ npm run check
 hk run pre-commit --all
 ```
 
-Roadmap includes optional pronunciation rules, Compose and Community Nodes integration.
+See [Design principles](PRINCIPLES.md) and [Project goals](GOALS.md) for the proposed scope and milestones.
 
 <details>
 <summary>日本語</summary>
@@ -86,6 +86,6 @@ CI は厳格な型チェック、生成物の一致、合成データによる�
 HTTP Request ノードが担当します。n8n 内で Octokit クライアントの導入や外部モジュールの
 許可は不要です。
 
-読み辞書、Compose、Community Nodes との統合は今後の検討事項です。
+提案中の対象範囲と検証段階は[設計原則](PRINCIPLES.md)と[プロジェクト目標](GOALS.md)を参照してください。
 
 </details>
