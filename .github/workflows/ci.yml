@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests & Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: latest
+
+      - name: Run tests with coverage
+        run: |
+          mkdir -p coverage
+          node --test --experimental-test-coverage \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
+            .github/scripts/*.test.ts
+
+      - name: Run Octocov
+        uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
+
+  lint:
+    name: Lint & Security Checks
+    permissions:
+      contents: read
+    uses: 9renpoto/.github/.github/workflows/typos.yml@fc3d6931acd616c366f28b438bda3dba8b28198a
+
+  gitleaks:
+    permissions:
+      contents: read
+    uses: 9renpoto/.github/.github/workflows/gitleaks.yml@81b06f8b5d99def3693f6ed344093f1237755cd0
