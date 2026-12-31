@@ -13,8 +13,8 @@ one thread and the first five comments and PR reviews each, with at most four
 GitHub requests. Public excerpts sent to Ollama may contain untrusted text.
 
 **Private access is off by default.** Enabling `includePrivate: true` requires
-exactly one `allowedRepos` entry. This replaces public discovery with a search
-limited to that repository. No Events fallback runs in this mode. Private
+1–8 entries in `allowedRepos`. One search across these repositories selects
+the latest thread overall. No Events fallback runs in this mode. Private
 content can reach Ollama, vvoxd and castd through excerpts, scripts and audio.
 Use trusted services, require authentication for RSS and media, and limit log
 and execution retention. Output is not automatically private.
@@ -48,7 +48,7 @@ API エラーでは停止します。対象は 1 件でコメントと PR レビ
 GitHub へのリクエストは最大 4 回です。Ollama に送る公開抜粋には信頼できない文が含まれ得ます。
 
 **非公開アクセスは既定で無効です。** `includePrivate: true` の場合、`allowedRepos`
-に 1 件だけ指定します。公開検索に代わり指定先だけを検索し、Events には切り替えません。
+に 1〜8 件指定します。指定先を一度に検索して全体で最新の 1 件を選び、Events には切り替えません。
 抜粋、台本、音声を通じて非公開情報が Ollama、vvoxd、castd に渡る可能性があります。
 信頼できる接続先を使用し、RSS と音声に認証を設け、ログと実行履歴の保存を制限してください。
 出力は自動で非公開になりません。

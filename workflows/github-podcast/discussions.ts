@@ -23,15 +23,23 @@ export function search(config: Prepared) {
   const iso = (time: number) =>
     new Date(time).toISOString().replace(".000Z", "Z");
   const range = iso(end - config.hours * 3600000) + ".." + iso(end - 1000);
-  const query = encodeURIComponent(
-    (config.includePrivate ? "repo:" + config.allowedRepos[0] : "is:public") +
-      " involves:" +
-      config.user +
-      " updated:" +
-      range,
-  );
+  const scope = config.includePrivate
+    ? config.allowedRepos.map((repo) => "repo:" + repo).join(" ")
+    : "is:public";
+  const raw = scope + " involves:" + config.user + " updated:" + range;
+  if (raw.length > 256) throw Error("Search query exceeds 256 characters");
+  const query = encodeURIComponent(raw);
+  const candidates = Math.max(1, config.allowedRepos.length);
   return [
-    { json: { ...config, end, start: end - config.hours * 3600000, query } },
+    {
+      json: {
+        ...config,
+        end,
+        start: end - config.hours * 3600000,
+        query,
+        candidates,
+      },
+    },
   ];
 }
 
@@ -45,7 +53,8 @@ export function plan(config: Prepared, results: unknown[]): Job[] {
     !Number.isSafeInteger(body.total_count) ||
     body.total_count < 0 ||
     !list(body.items) ||
-    body.items.length !== Math.min(1, body.total_count)
+    body.items.length !==
+      Math.min(Math.max(1, config.allowedRepos.length), body.total_count)
   )
     throw Error("Incomplete search");
   if (!body.total_count) {
@@ -61,86 +70,95 @@ export function plan(config: Prepared, results: unknown[]): Job[] {
       },
     }));
   }
-  const item = body.items[0];
-  if (
-    !record(item) ||
-    typeof item.updated_at !== "string" ||
-    typeof item.number !== "number"
-  )
-    throw Error("Invalid issue");
-  const match =
-    typeof item.repository_url === "string" &&
-    /^https:\/\/api\.github\.com\/repos\/([a-z0-9-]+\/[a-z0-9_.-]+)$/i.exec(
-      item.repository_url,
-    );
-  const updated = Date.parse(item.updated_at);
-  if (
-    !match ||
-    /\/\.{1,2}$/.test(match[1]) ||
-    (item.pull_request !== undefined && !record(item.pull_request)) ||
-    (item.repository !== undefined && !record(item.repository)) ||
-    !Number.isSafeInteger(item.number) ||
-    item.number < 1 ||
-    !(updated >= config.start && updated < config.end) ||
-    typeof item.title !== "string" ||
-    !item.title.trim() ||
-    !(item.body === null || typeof item.body === "string")
-  )
-    throw Error("Invalid issue");
-  const repo = match[1];
-  if (config.includePrivate && repo.toLowerCase() !== config.allowedRepos[0])
-    throw Error("Outside allowed repository");
-  let expectedPrivate: boolean | undefined;
-  const metadata = record(item.repository) ? item.repository : {};
-  for (const flag of [item.private, metadata.private]) {
-    if (flag === undefined) continue;
+  // Validate every returned hit, including those that will not be selected.
+  const candidates = body.items.map((item) => {
     if (
-      typeof flag !== "boolean" ||
-      (flag && !config.includePrivate) ||
-      (expectedPrivate !== undefined && flag !== expectedPrivate)
+      !record(item) ||
+      typeof item.updated_at !== "string" ||
+      typeof item.number !== "number"
     )
-      throw Error("Invalid visibility");
-    expectedPrivate = flag;
-  }
-  if (
-    metadata.full_name !== undefined &&
-    (typeof metadata.full_name !== "string" ||
-      metadata.full_name.toLowerCase() !== repo.toLowerCase())
-  )
-    throw Error("Invalid repository");
-  if (metadata.visibility !== undefined) {
-    if (metadata.visibility !== "public" && metadata.visibility !== "private")
-      throw Error("Unknown visibility");
-    const flag = metadata.visibility === "private";
+      throw Error("Invalid issue");
+    const match =
+      typeof item.repository_url === "string" &&
+      /^https:\/\/api\.github\.com\/repos\/([a-z0-9-]+\/[a-z0-9_.-]+)$/i.exec(
+        item.repository_url,
+      );
+    const updated = Date.parse(item.updated_at);
     if (
-      (flag && !config.includePrivate) ||
-      (expectedPrivate !== undefined && flag !== expectedPrivate)
+      !match ||
+      /\/\.{1,2}$/.test(match[1]) ||
+      (item.pull_request !== undefined && !record(item.pull_request)) ||
+      (item.repository !== undefined && !record(item.repository)) ||
+      !Number.isSafeInteger(item.number) ||
+      item.number < 1 ||
+      !(updated >= config.start && updated < config.end) ||
+      typeof item.title !== "string" ||
+      !item.title.trim() ||
+      !(item.body === null || typeof item.body === "string")
     )
-      throw Error("Conflicting visibility");
-    expectedPrivate = flag;
-  }
-  const topic = {
-    repo,
-    number: item.number,
-    type: item.pull_request ? "PR" : "Issue",
-    title: item.title.slice(0, 160),
-    description: (item.body ?? "").slice(0, 600),
-  };
-  const prefix = "/repos/" + repo;
+      throw Error("Invalid issue");
+    const repo = match[1];
+    if (
+      config.includePrivate &&
+      !config.allowedRepos.includes(repo.toLowerCase())
+    )
+      throw Error("Outside allowed repository");
+    let expectedPrivate: boolean | undefined;
+    const metadata = record(item.repository) ? item.repository : {};
+    for (const flag of [item.private, metadata.private]) {
+      if (flag === undefined) continue;
+      if (
+        typeof flag !== "boolean" ||
+        (flag && !config.includePrivate) ||
+        (expectedPrivate !== undefined && flag !== expectedPrivate)
+      )
+        throw Error("Invalid visibility");
+      expectedPrivate = flag;
+    }
+    if (
+      metadata.full_name !== undefined &&
+      (typeof metadata.full_name !== "string" ||
+        metadata.full_name.toLowerCase() !== repo.toLowerCase())
+    )
+      throw Error("Invalid repository");
+    if (metadata.visibility !== undefined) {
+      if (metadata.visibility !== "public" && metadata.visibility !== "private")
+        throw Error("Unknown visibility");
+      const flag = metadata.visibility === "private";
+      if (
+        (flag && !config.includePrivate) ||
+        (expectedPrivate !== undefined && flag !== expectedPrivate)
+      )
+        throw Error("Conflicting visibility");
+      expectedPrivate = flag;
+    }
+    const topic = {
+      repo,
+      number: item.number,
+      type: item.pull_request ? "PR" : "Issue",
+      title: item.title.slice(0, 160),
+      description: (item.body ?? "").slice(0, 600),
+    };
+    return { topic, expectedPrivate, updated };
+  });
+  const { topic, expectedPrivate } = candidates.reduce((best, next) =>
+    next.updated > best.updated ? next : best,
+  );
+  const prefix = "/repos/" + topic.repo;
   const jobs: Job[] = [
     {
       json: {
         topic,
         kind: "comments",
-        path: prefix + "/issues/" + item.number + "/comments?per_page=5",
+        path: prefix + "/issues/" + topic.number + "/comments?per_page=5",
       },
     },
   ];
-  if (item.pull_request)
+  if (topic.type === "PR")
     jobs.push({
       json: {
         kind: "reviews",
-        path: prefix + "/pulls/" + item.number + "/reviews?per_page=5",
+        path: prefix + "/pulls/" + topic.number + "/reviews?per_page=5",
       },
     });
   // Search hits can omit visibility. Resolve it before handing excerpts to the model.
@@ -164,12 +182,12 @@ export function summarize(
     const last = jobs.at(-1)?.json;
     const metadata = response(pages.at(-1));
     if (
-      topic.repo.toLowerCase() !== config.allowedRepos[0] ||
+      !config.allowedRepos.includes(topic.repo.toLowerCase()) ||
       last?.kind !== "repository" ||
       jobs.length !== (topic.type === "PR" ? 3 : 2) ||
       !record(metadata) ||
       typeof metadata.full_name !== "string" ||
-      metadata.full_name.toLowerCase() !== config.allowedRepos[0] ||
+      metadata.full_name.toLowerCase() !== topic.repo.toLowerCase() ||
       typeof metadata.private !== "boolean" ||
       metadata.visibility !== (metadata.private ? "private" : "public") ||
       (last.expectedPrivate !== undefined &&

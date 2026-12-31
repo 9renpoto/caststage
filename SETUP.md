@@ -38,15 +38,21 @@ castd receives one multipart PUT and handles feed updates.
 ### Optional repository scope
 
 Leave `includePrivate: false, allowedRepos: []` for public access. To include
-private material, set `includePrivate: true, allowedRepos: ["example/demo"]`
-in **Configure** on your local copy. Replace the synthetic name with a single
-approved owner/repository. Multiple entries are rejected. Use separate workflow
-copies for additional repositories. Keep configured exports out of version control.
+private material, set `includePrivate: true, allowedRepos: ["example/demo", "example/next"]`
+in **Configure** on your local copy. Replace the examples with 1–8 approved
+owner/repository entries. The input limit applies before case folding and
+deduplication. One GitHub Search query combines repeated `repo:` qualifiers.
+As a conservative limit, caststage rejects a full query over 256 characters
+before URL encoding, including login and time range. Shorten the list if needed.
+The first page requests one slot per distinct repository. Several hits can
+come from the same repository. All returned hits must match the allowlist.
+Only the latest thread overall supplies the episode, with response order
+breaking ties. Keep configured exports out of version control.
 
 For this mode replace the public-only credential on **Search threads** and
 **Read GitHub pages** with the same fine-grained PAT restricted to the selected
-repository, with read-only Metadata, Issues and Pull requests access.
-Search uses only that repository (public or private). Zero matches stop the run,
+repositories, with read-only Metadata, Issues and Pull requests access.
+Search uses only the listed repositories (public or private). Zero matches stop the run,
 even when GitHub hides inaccessible results. No Events fallback applies.
 Search plus comments, optional reviews and a repository visibility check cost
 at most four requests. Only one thread and the first five entries per list
@@ -96,13 +102,18 @@ Ollama に渡します。話題がなければ配信しません。モデルの�
 ### 任意のリポジトリ限定モード
 
 公開限定では `includePrivate: false, allowedRepos: []` のまま使います。非公開情報も
-対象とする場合は手元の **Configure** に `includePrivate: true, allowedRepos: ["example/demo"]`
-を指定し、架空の名前を許可した所有者名/リポジトリ名 1 件に置き換えます。複数指定は拒否します。
-対象を増やす場合はワークフローを分け、設定済みのエクスポートはバージョン管理から除外します。
+対象とする場合は手元の **Configure** に `includePrivate: true, allowedRepos: ["example/demo", "example/next"]`
+を指定し、例を許可した所有者名/リポジトリ名 1〜8 件に置き換えます。入力件数の検査後に
+小文字へ正規化して重複を除去し、複数の `repo:` 条件を 1 回の GitHub Search にまとめます。
+caststage は安全側の上限として、ログイン名と期間を含む URL エンコード前の検索式が
+256 文字を超える場合は停止します。その場合はリストを短くしてください。
+先頭ページの取得枠は重複を除いた件数分です。同じリポジトリから複数件返る場合もあります。
+返された候補をすべて許可リストと照合し、全体で最新の 1 件だけをエピソードに使います。
+同時刻なら先に返されたものを選びます。設定済みのエクスポートはバージョン管理から除外します。
 
 このモードでは **Search threads** と **Read GitHub pages** の公開用資格情報を、
 指定リポジトリだけに限定した同一の fine-grained PAT に変更します。Metadata、Issues、
-Pull requests の読み取り権限だけを使います。公開・非公開を問わず検索先は指定した 1 件のみです。
+Pull requests の読み取り権限だけを使います。公開・非公開を問わず検索先は指定したリスト内のみです。
 権限不足で検索結果が隠された場合を含め、0 件なら終了し Events には切り替えません。
 検索、コメント、PR の場合のレビュー、リポジトリの公開区分の確認で合計最大 4 回です。
 対象は 1 スレッド、各リストの先頭 5 件までです。公開区分が不明、リポジトリ情報が矛盾、

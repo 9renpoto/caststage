@@ -133,7 +133,7 @@ export function build() {
     "Search threads",
     {
       ...bearer,
-      url: "=https://api.github.com/search/issues?q={{ $json.query }}&sort=updated&order=desc&per_page=1",
+      url: "=https://api.github.com/search/issues?q={{ $json.query }}&sort=updated&order=desc&per_page={{ $json.candidates }}",
     },
     page,
   );

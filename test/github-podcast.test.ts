@@ -300,7 +300,7 @@ test("private access requires explicit scope and never falls back to Events", as
   };
   for (const allowedRepos of [
     [],
-    ["a/b", "c/d"],
+    Array(9).fill("a/b"),
     ["a/.."],
     ["a/b is:public"],
     ["a/b%20"],
@@ -421,6 +421,110 @@ test("private access requires explicit scope and never falls back to Events", as
         select,
       ).length,
       1,
+    );
+  } finally {
+    Object.assign(context, original);
+  }
+});
+
+test("one bounded search checks every allowed repository hit before selecting the latest", async () => {
+  const { search, plan, summarize } = await import(
+    "../workflows/github-podcast/discussions.ts"
+  );
+  const { select } = await import("../workflows/github-podcast/logic.ts");
+  const scoped = {
+    ...config,
+    includePrivate: true,
+    allowedRepos: ["Example/Demo", "EXAMPLE/demo", "Example/Next"],
+  };
+  const prepareSearch = (allowedRepos: string[]) =>
+    search(prepare({ ...scoped, allowedRepos }, now)[0].json);
+  const settings = prepareSearch(scoped.allowedRepos);
+  const window = settings[0].json;
+  assert.equal(settings.length, 1);
+  assert.equal(window.candidates, 2);
+  assert.match(
+    decodeURIComponent(window.query),
+    /^repo:example\/demo repo:example\/next involves:/,
+  );
+  assert.equal(
+    prepareSearch(Array.from({ length: 8 }, (_, i) => "example/r" + i))[0].json
+      .candidates,
+    8,
+  );
+  assert.throws(
+    () =>
+      prepareSearch([
+        "example/" + "a".repeat(100),
+        "example/" + "b".repeat(100),
+      ]),
+    /256/,
+  );
+  const generated = compile(
+    "Date",
+    javascript("Configure").replace(
+      /const config = [\s\S]+?\nreturn search/,
+      "const config = " + JSON.stringify(scoped) + "\nreturn search",
+    ),
+  );
+  assert.deepEqual(
+    await generated(
+      class extends Date {
+        constructor(value = now) {
+          super(value);
+        }
+      },
+    ),
+    settings,
+  );
+  assert.match(
+    node("Search threads").parameters.url ?? "",
+    /per_page=\{\{ \$json.candidates \}\}/,
+  );
+  const latest = {
+    ...hit,
+    repository_url: "https://api.github.com/repos/example/next",
+    private: true,
+    updated_at: "2030-04-01T20:00:00Z",
+  };
+  const input = (...items: unknown[]) => [page({ ...result, items })];
+  const jobs = plan(window, input(hit, latest));
+  assert.equal(1 + jobs.length, 4);
+  for (const job of jobs)
+    assert.match(job.json.path, /^\/repos\/example\/next(?:\/|$)/);
+  const original = { ...context };
+  try {
+    context.Configure = settings;
+    assert.deepEqual(await run("Plan requests", input(hit, latest)), jobs);
+    assert.deepEqual(await run("Plan requests", input(latest, hit)), jobs);
+    for (const bad of [
+      input(latest),
+      input(latest, {
+        ...hit,
+        repository_url: "https://api.github.com/repos/example/other",
+      }),
+      input(latest, null),
+      input(hit, latest, hit),
+    ])
+      await assert.rejects(run("Plan requests", bad));
+    context["Plan requests"] = jobs;
+    const metadata = {
+      full_name: "example/next",
+      private: true,
+      visibility: "private",
+    };
+    const pages = [page([]), page([]), page(metadata)];
+    const [output] = await run("Rank topics", pages);
+    assert.deepEqual(
+      output.json,
+      summarize(window, jobs, pages, select)[0].json,
+    );
+    await assert.rejects(
+      run("Rank topics", [
+        page([]),
+        page([]),
+        page({ ...metadata, full_name: "example/demo" }),
+      ]),
     );
   } finally {
     Object.assign(context, original);

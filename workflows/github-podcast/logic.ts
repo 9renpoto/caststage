@@ -6,7 +6,9 @@ export function prepare(config: unknown, now: string) {
   if (
     typeof includePrivate !== "boolean" ||
     !list(allowedRepos) ||
-    allowedRepos.length !== (includePrivate ? 1 : 0) ||
+    (includePrivate
+      ? allowedRepos.length < 1 || allowedRepos.length > 8
+      : allowedRepos.length !== 0) ||
     !allowedRepos.every(
       (repo): repo is string =>
         typeof repo === "string" &&
@@ -17,7 +19,9 @@ export function prepare(config: unknown, now: string) {
         !/\/\.{1,2}$/.test(repo),
     )
   )
-    throw Error("Configure exactly one allowed repository for private access");
+    throw Error(
+      "Configure one to eight allowed repositories for private access",
+    );
   const { user, hours, requests, model, voices, ollama, vvoxd, castd } = config;
   if (
     typeof hours !== "number" ||
@@ -57,7 +61,9 @@ export function prepare(config: unknown, now: string) {
   return Array.from({ length: requests }, (_, index) => ({
     json: {
       includePrivate,
-      allowedRepos: allowedRepos.map((repo) => repo.toLowerCase()),
+      allowedRepos: [
+        ...new Set(allowedRepos.map((repo) => repo.toLowerCase())),
+      ],
       user,
       hours,
       requests,
