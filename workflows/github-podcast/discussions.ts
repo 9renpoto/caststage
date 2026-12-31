@@ -1,5 +1,5 @@
 import { record, list, response } from "./guards.ts";
-import type { Prepared, select as selectEvents } from "./logic.ts";
+import type { Prepared } from "./logic.ts";
 type Topic = {
   repo: string;
   number: number;
@@ -12,35 +12,19 @@ type Topic = {
 type Job = {
   json: {
     path: string;
-    kind: "events" | "repository" | "comments" | "reviews";
+    kind: "comments" | "reviews";
     topic?: Topic;
-    expectedPrivate?: boolean;
   };
 };
 // Search uses whole seconds. Use the last completed second as the inclusive upper bound.
 export function search(config: Prepared) {
-  const end = Math.floor(config.end / 1000) * 1000;
   const iso = (time: number) =>
     new Date(time).toISOString().replace(".000Z", "Z");
-  const range = iso(end - config.hours * 3600000) + ".." + iso(end - 1000);
-  const scope = config.includePrivate
-    ? config.allowedRepos.map((repo) => "repo:" + repo).join(" ")
-    : "is:public";
-  const raw = scope + " involves:" + config.user + " updated:" + range;
-  if (raw.length > 256) throw Error("Search query exceeds 256 characters");
-  const query = encodeURIComponent(raw);
-  const candidates = Math.max(1, config.allowedRepos.length);
-  return [
-    {
-      json: {
-        ...config,
-        end,
-        start: end - config.hours * 3600000,
-        query,
-        candidates,
-      },
-    },
-  ];
+  const range = iso(config.start) + ".." + iso(config.end - 1000);
+  const query = encodeURIComponent(
+    "involves:" + config.user + " updated:" + range,
+  );
+  return [{ json: { ...config, query } }];
 }
 
 export function plan(config: Prepared, results: unknown[]): Job[] {
@@ -53,97 +37,58 @@ export function plan(config: Prepared, results: unknown[]): Job[] {
     !Number.isSafeInteger(body.total_count) ||
     body.total_count < 0 ||
     !list(body.items) ||
-    body.items.length !==
-      Math.min(Math.max(1, config.allowedRepos.length), body.total_count)
+    body.items.length !== Math.min(1, body.total_count)
   )
     throw Error("Incomplete search");
-  if (!body.total_count) {
-    if (config.includePrivate) return [];
-    return Array.from({ length: config.requests }, (_, i) => ({
-      json: {
-        kind: "events",
-        path:
-          "/users/" +
-          config.user +
-          "/events/public?per_page=100&page=" +
-          (i + 1),
-      },
-    }));
-  }
-  // Validate every returned hit, including those that will not be selected.
-  const candidates = body.items.map((item) => {
-    if (
-      !record(item) ||
-      typeof item.updated_at !== "string" ||
-      typeof item.number !== "number"
-    )
-      throw Error("Invalid issue");
-    const match =
-      typeof item.repository_url === "string" &&
-      /^https:\/\/api\.github\.com\/repos\/([a-z0-9-]+\/[a-z0-9_.-]+)$/i.exec(
-        item.repository_url,
-      );
-    const updated = Date.parse(item.updated_at);
-    if (
-      !match ||
-      /\/\.{1,2}$/.test(match[1]) ||
-      (item.pull_request !== undefined && !record(item.pull_request)) ||
-      (item.repository !== undefined && !record(item.repository)) ||
-      !Number.isSafeInteger(item.number) ||
-      item.number < 1 ||
-      !(updated >= config.start && updated < config.end) ||
-      typeof item.title !== "string" ||
-      !item.title.trim() ||
-      !(item.body === null || typeof item.body === "string")
-    )
-      throw Error("Invalid issue");
-    const repo = match[1];
-    if (
-      config.includePrivate &&
-      !config.allowedRepos.includes(repo.toLowerCase())
-    )
-      throw Error("Outside allowed repository");
-    let expectedPrivate: boolean | undefined;
-    const metadata = record(item.repository) ? item.repository : {};
-    for (const flag of [item.private, metadata.private]) {
-      if (flag === undefined) continue;
-      if (
-        typeof flag !== "boolean" ||
-        (flag && !config.includePrivate) ||
-        (expectedPrivate !== undefined && flag !== expectedPrivate)
-      )
-        throw Error("Invalid visibility");
-      expectedPrivate = flag;
-    }
-    if (
-      metadata.full_name !== undefined &&
-      (typeof metadata.full_name !== "string" ||
-        metadata.full_name.toLowerCase() !== repo.toLowerCase())
-    )
-      throw Error("Invalid repository");
-    if (metadata.visibility !== undefined) {
-      if (metadata.visibility !== "public" && metadata.visibility !== "private")
-        throw Error("Unknown visibility");
-      const flag = metadata.visibility === "private";
-      if (
-        (flag && !config.includePrivate) ||
-        (expectedPrivate !== undefined && flag !== expectedPrivate)
-      )
-        throw Error("Conflicting visibility");
-      expectedPrivate = flag;
-    }
-    const topic = {
-      repo,
-      number: item.number,
-      type: item.pull_request ? "PR" : "Issue",
-      title: item.title.slice(0, 160),
-      description: (item.body ?? "").slice(0, 600),
-    };
-    return { topic, expectedPrivate, updated };
-  });
-  const { topic, expectedPrivate } = candidates.reduce((best, next) =>
-    next.updated > best.updated ? next : best,
-  );
+  if (!body.total_count) return [];
+  const item = body.items[0];
+  if (
+    !record(item) ||
+    typeof item.updated_at !== "string" ||
+    typeof item.number !== "number"
+  )
+    throw Error("Invalid issue");
+  const match =
+    typeof item.repository_url === "string" &&
+    /^https:\/\/api\.github\.com\/repos\/([a-z0-9-]+\/[a-z0-9_.-]+)$/i.exec(
+      item.repository_url,
+    );
+  const updated = Date.parse(item.updated_at);
+  if (
+    !match ||
+    /\/\.{1,2}$/.test(match[1]) ||
+    (item.pull_request !== undefined && !record(item.pull_request)) ||
+    (item.repository !== undefined && !record(item.repository)) ||
+    !Number.isSafeInteger(item.number) ||
+    item.number < 1 ||
+    !(updated >= config.start && updated < config.end) ||
+    typeof item.title !== "string" ||
+    !item.title.trim() ||
+    !(item.body === null || typeof item.body === "string")
+  )
+    throw Error("Invalid issue");
+  const repo = match[1];
+  const origin = "https://api.github.com/repos/" + repo;
+  if (
+    typeof item.url !== "string" ||
+    item.url.toLowerCase() !==
+      (origin + "/issues/" + item.number).toLowerCase() ||
+    (record(item.pull_request) &&
+      (typeof item.pull_request.url !== "string" ||
+        item.pull_request.url.toLowerCase() !==
+          (origin + "/pulls/" + item.number).toLowerCase())) ||
+    (record(item.repository) &&
+      (typeof item.repository.full_name !== "string" ||
+        item.repository.full_name.toLowerCase() !== repo.toLowerCase()))
+  )
+    throw Error("Inconsistent thread identity");
+  const topic = {
+    repo,
+    number: item.number,
+    type: item.pull_request ? "PR" : "Issue",
+    title: item.title.slice(0, 160),
+    description: (item.body ?? "").slice(0, 600),
+  };
   const prefix = "/repos/" + topic.repo;
   const jobs: Job[] = [
     {
@@ -161,49 +106,19 @@ export function plan(config: Prepared, results: unknown[]): Job[] {
         path: prefix + "/pulls/" + topic.number + "/reviews?per_page=5",
       },
     });
-  // Search hits can omit visibility. Resolve it before handing excerpts to the model.
-  if (config.includePrivate)
-    jobs.push({ json: { kind: "repository", path: prefix, expectedPrivate } });
   return jobs;
 }
 
-export function summarize(
-  config: Prepared,
-  jobs: Job[],
-  pages: unknown[],
-  select: typeof selectEvents,
-) {
+export function summarize(config: Prepared, jobs: Job[], pages: unknown[]) {
   if (!jobs.length || pages.length !== jobs.length)
     throw Error("Missing responses");
-  if (jobs[0].json.kind === "events") return select(config, pages);
   if (!jobs[0].json.topic) throw Error("Missing topic");
   const topic = { ...jobs[0].json.topic };
-  if (config.includePrivate) {
-    const last = jobs.at(-1)?.json;
-    const metadata = response(pages.at(-1));
-    if (
-      !config.allowedRepos.includes(topic.repo.toLowerCase()) ||
-      last?.kind !== "repository" ||
-      jobs.length !== (topic.type === "PR" ? 3 : 2) ||
-      !record(metadata) ||
-      typeof metadata.full_name !== "string" ||
-      metadata.full_name.toLowerCase() !== topic.repo.toLowerCase() ||
-      typeof metadata.private !== "boolean" ||
-      metadata.visibility !== (metadata.private ? "private" : "public") ||
-      (last.expectedPrivate !== undefined &&
-        last.expectedPrivate !== metadata.private)
-    )
-      throw Error("Unverified repository");
-  }
+  if (jobs.length !== (topic.type === "PR" ? 2 : 1))
+    throw Error("Incomplete thread");
   for (const [i, page] of pages.entries()) {
     const body = response(page);
     const { kind } = jobs[i].json;
-    if (
-      kind === "repository" &&
-      config.includePrivate &&
-      i === pages.length - 1
-    )
-      continue;
     if (
       kind !== (i === 0 ? "comments" : "reviews") ||
       !list(body) ||
@@ -221,9 +136,8 @@ export function summarize(
         (kind === "reviews" ? "/pulls/" : "/issues/") +
         topic.number;
       if (
-        (config.includePrivate || link !== undefined) &&
-        (typeof link !== "string" ||
-          link.toLowerCase() !== expected.toLowerCase())
+        typeof link !== "string" ||
+        link.toLowerCase() !== expected.toLowerCase()
       )
         throw Error("Unexpected thread");
       const date = kind === "reviews" ? row.submitted_at : row.created_at;

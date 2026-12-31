@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   prepare,
-  select,
   dialogue,
   verify,
 } from "../workflows/github-podcast/logic.ts";
@@ -13,43 +12,12 @@ const config = {
   model: "mock",
   voices: [2, 4],
   hours: 1,
-  requests: 2,
   ollama: origin,
   vvoxd: origin,
   castd: origin,
 };
 const now = "2030-01-01T01:00:00Z";
 const window = prepare(config, now)[0].json;
-const page = (...body: unknown[]) => ({ json: { statusCode: 200, body } });
-
-test("rank public event counts across pages without forwarding payloads", () => {
-  const event = {
-    id: "1",
-    public: true,
-    repo: { name: "example/demo" },
-    created_at: "2030-01-01T00:00:00Z",
-    type: "PushEvent",
-    actor: { login: config.user },
-    payload: { message: "discard" },
-  };
-  const pages = [
-    page(event, { ...event, id: "2", type: "ReleaseEvent" }),
-    page(
-      event,
-      { ...event, id: "3", type: "ReleaseEvent" },
-      { ...event, id: "4", public: false },
-      { ...event, id: "5", created_at: now },
-    ),
-  ];
-  const [result] = select(window, pages);
-  assert.deepEqual(JSON.parse(result.json.prompt), [
-    ["example/demo ReleaseEvent", 2],
-    ["example/demo PushEvent", 1],
-  ]);
-  assert.throws(() => select(window, [page()]));
-  assert.deepEqual(select(window, [page(), page()]), []);
-});
-
 test("reject incomplete scripts and alternate configured speakers", () => {
   const script = {
     title: "Demo",
@@ -87,5 +55,4 @@ test("external data must pass runtime checks", () => {
     { done: true, response: 42 },
   ])
     assert.throws(() => dialogue(window, response));
-  assert.throws(() => select(window, [null, page()]));
 });

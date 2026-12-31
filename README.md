@@ -2,22 +2,25 @@
 
 The Japanese reading of caststage is **キャストステージ**.
 
-An inactive n8n template turns public GitHub discussions into a Japanese
+An inactive n8n template turns GitHub discussions into a Japanese
 two-speaker podcast. Ollama drafts the episode, vvoxd renders dialogue and
 castd updates its RSS feed. All three run independently over HTTP APIs.
 
-By default, Search selects the latest public Issue or PR updated in the window involving
-the configured user. Only a successful empty search falls back to public Events.
-Incomplete results, rate limits and API errors stop the run. The sample covers
-one thread and the first five comments and PR reviews each, with at most four
-GitHub requests. Public excerpts sent to Ollama may contain untrusted text.
+GitHub Search selects the latest Issue or PR involving the configured user
+and updated within the time window. An empty result ends the run. API errors
+and incomplete searches stop generation. There is no Events fallback.
 
-**Private access is off by default.** Enabling `includePrivate: true` requires
-1–8 entries in `allowedRepos`. One search across these repositories selects
-the latest thread overall. No Events fallback runs in this mode. Private
-content can reach Ollama, vvoxd and castd through excerpts, scripts and audio.
-Use trusted services, require authentication for RSS and media, and limit log
-and execution retention. Output is not automatically private.
+**The GitHub credential determines access.** Use one short-lived fine-grained
+PAT with read-only Issues, Pull requests and Metadata permissions for both
+GitHub nodes. Limit private access to the necessary repositories. All public
+repositories remain readable, so matching public discussions elsewhere can
+also appear. Avoid classic PATs because they can grant much broader access.
+See [GitHub token permissions](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+and [Search access limits](https://docs.github.com/en/rest/search/search).
+
+Private content can reach Ollama, vvoxd and castd through excerpts, scripts
+and audio. Use trusted services, authenticate RSS and media downloads, and
+minimize execution and log retention. Output is not automatically private.
 
 [Setup and limits](SETUP.md) · [Import JSON](generated/github-podcast.json)
 
@@ -38,17 +41,20 @@ Roadmap includes optional pronunciation rules, Compose and Community Nodes integ
 <details>
 <summary>日本語</summary>
 
-caststage（キャストステージ）は GitHub の公開の議論を日本語の対談番組にする
+caststage（キャストステージ）は GitHub の議論を日本語の対談番組にする
 無効状態の n8n テンプレートです。独立したサービスの HTTP API を使い、
 Ollama で台本を作り、vvoxd で合成し、castd で RSS を更新します。
 
-既定では指定ユーザーが関与し、期間内に更新された最新の公開 Issue または PR を検索します。
-正常に 0 件だった場合だけ公開 Events に切り替えます。不完全な結果、レート制限、
-API エラーでは停止します。対象は 1 件でコメントと PR レビューは各先頭 5 件まで、
-GitHub へのリクエストは最大 4 回です。Ollama に送る公開抜粋には信頼できない文が含まれ得ます。
+指定ユーザーが関与し、対象期間内に更新された最新の Issue または PR を GitHub で検索します。
+0 件で終了し、API エラーや不完全な検索結果では生成を停止します。Events には切り替えません。
 
-**非公開アクセスは既定で無効です。** `includePrivate: true` の場合、`allowedRepos`
-に 1〜8 件指定します。指定先を一度に検索して全体で最新の 1 件を選び、Events には切り替えません。
+**アクセス範囲は GitHub の資格情報で決まります。** 両方の GitHub ノードに同じ短期の
+fine-grained PAT を使い、Issues、Pull requests、Metadata の読み取り権限だけを付与します。
+非公開アクセスは必要なリポジトリに限定してください。全公開リポジトリは引き続き読み取り可能で、
+他の公開リポジトリの議論も検索条件に合えば対象になります。権限が広くなり得る classic PAT は避けてください。
+[GitHub のトークン権限](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+と[検索のアクセス制限](https://docs.github.com/en/rest/search/search)を参照してください。
+
 抜粋、台本、音声を通じて非公開情報が Ollama、vvoxd、castd に渡る可能性があります。
 信頼できる接続先を使用し、RSS と音声に認証を設け、ログと実行履歴の保存を制限してください。
 出力は自動で非公開になりません。
