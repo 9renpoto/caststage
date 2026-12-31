@@ -10,7 +10,7 @@ permissions:
 jobs:
   test:
     name: Tests & Coverage
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,8 +25,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
 
-      - name: Check generated workflow
-        run: node scripts/build-n8n-workflows.ts --check
+      - run: npm run build
 
       - name: Run tests with coverage
         run: |
@@ -38,6 +37,13 @@ jobs:
 
       - name: Run Octocov
         uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
+
+      - name: Upload verified n8n workflow
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: caststage-n8n
+          path: generated/github-podcast.json
+          if-no-files-found: error
 
   lint:
     name: Lint & Security Checks
