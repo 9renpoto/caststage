@@ -1,3 +1,9 @@
+import type {
+  Hit,
+  Search,
+  Comment,
+  Review,
+} from "../workflows/github-podcast/github.ts";
 import { record, list } from "../workflows/github-podcast/guards.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -124,7 +130,19 @@ const hit = {
   url: "https://api.github.com/repos/example/demo/issues/7",
   pull_request: { url: "https://api.github.com/repos/example/demo/pulls/7" },
 };
-const result = { total_count: 20, incomplete_results: false, items: [hit] };
+const result = {
+  total_count: 20,
+  incomplete_results: false,
+  items: [hit],
+} satisfies Pick<
+  Search["response"]["data"],
+  "total_count" | "incomplete_results"
+> & {
+  items: Pick<
+    Hit,
+    "number" | "url" | "repository_url" | "updated_at" | "title" | "body"
+  >[];
+};
 test("generated search validates login and bounds the inclusive range", async () => {
   const code = javascript("Configure");
   const fn = compile(
@@ -197,6 +215,8 @@ test("bounded Issue and PR excerpts through generated nodes", async () => {
       created_at: timestamp,
       body: "b".repeat(500),
       user: { login: "excluded" },
+    } satisfies Pick<Comment, "issue_url" | "created_at" | "body"> & {
+      user: Pick<NonNullable<Comment["user"]>, "login">;
     };
     const [item] = await run("Prepare excerpts", [
       page([comment, { ...comment, created_at: now }]),
@@ -205,7 +225,7 @@ test("bounded Issue and PR excerpts through generated nodes", async () => {
           pull_request_url: hit.pull_request.url,
           submitted_at: timestamp,
           body: "Feedback",
-        },
+        } satisfies Pick<Review, "pull_request_url" | "submitted_at" | "body">,
       ]),
     ]);
     assert.ok(typeof item.json.prompt === "string");
@@ -232,7 +252,7 @@ test("all exported Code nodes parse as standalone JavaScript", () => {
     (n) => n.type === "n8n-nodes-base.code",
   )) {
     const body = javascript(stage.name);
-    assert.doesNotMatch(body, /\brequire\(|\bimport\s/);
+    assert.doesNotMatch(body, /\brequire\(|\bimport\s|@octokit/);
     compile("$input", "$", body);
   }
 });

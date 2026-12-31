@@ -12,6 +12,7 @@
     "test": "node --test .github/scripts/*.test.ts test/*.test.ts"
   },
   "devDependencies": {
+    "@octokit/types": "19.0.0",
     "@types/node": "24.19.5",
     "typescript": "5.9.3"
   }

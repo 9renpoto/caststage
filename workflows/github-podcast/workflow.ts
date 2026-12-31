@@ -1,3 +1,4 @@
+import type { Search } from "./github.ts";
 import { search, plan, summarize } from "./discussions.ts";
 import { prepare, dialogue, verify } from "./logic.ts";
 
@@ -125,11 +126,21 @@ export function build() {
       "\nreturn search(prepare(config, new Date().toISOString())[0].json)",
   );
   const page: ResponseOptions = { fullResponse: true, responseFormat: "json" };
+  const searchParams = {
+    q: "{{ $json.query }}",
+    sort: "updated",
+    order: "desc",
+    per_page: 1,
+  } satisfies Search["parameters"];
   http(
     "Search threads",
     {
       ...bearer,
-      url: "=https://api.github.com/search/issues?q={{ $json.query }}&sort=updated&order=desc&per_page=1",
+      url:
+        "=https://api.github.com/search/issues?" +
+        Object.entries(searchParams)
+          .map(([key, value]) => key + "=" + value)
+          .join("&"),
     },
     page,
   );
