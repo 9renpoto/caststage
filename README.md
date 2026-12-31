@@ -29,6 +29,11 @@ when loading the builder. Code nodes contain standalone JavaScript and need no
 additional packages. CI checks strict types, export consistency and synthetic
 fixtures. Run the final command only if you use hk.
 
+[Octokit types](https://github.com/octokit/types.ts) check GitHub REST parameters
+and response field names at build time. External values still undergo runtime
+validation. The HTTP Request nodes own authentication and transport. No Octokit
+client or module permissions are required inside n8n.
+
 ```sh
 npm ci --ignore-scripts
 npm run build
@@ -65,6 +70,11 @@ fine-grained PAT を使い、Issues、Pull requests、Metadata の読み取り�
 型を除去し、Code ノードには追加パッケージ不要の JavaScript が入ります。
 CI は厳格な型チェック、生成物の一致、合成データによるテストを確認します。
 上記の最後のコマンドは hk 利用時のみ実行します。
+
+[Octokit の型](https://github.com/octokit/types.ts)で GitHub REST のパラメーターと応答の
+フィールド名をビルド時に確認し、外部の値は実行時にも検証します。通信と認証は
+HTTP Request ノードが担当します。n8n 内で Octokit クライアントの導入や外部モジュールの
+許可は不要です。
 
 読み辞書、Compose、Community Nodes との統合は今後の検討事項です。
 

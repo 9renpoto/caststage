@@ -1,4 +1,7 @@
-export function record(value: unknown): value is Record<string, unknown> {
+// Restrict field names using the API schema. Every value still needs validation.
+export function record<T = Record<string, unknown>>(
+  value: unknown,
+): value is Partial<Record<keyof T, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 export function list(value: unknown): value is unknown[] {

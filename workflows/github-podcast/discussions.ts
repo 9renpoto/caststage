@@ -1,10 +1,16 @@
+import type {
+  Search,
+  Comments,
+  Reviews,
+  Hit,
+  Comment,
+  Review,
+} from "./github.ts";
 import { record, list, response } from "./guards.ts";
 import type { Prepared } from "./logic.ts";
-type Topic = {
+type Topic = Pick<Hit, "number" | "title"> & {
   repo: string;
-  number: number;
   type: string;
-  title: string;
   description: string;
   comments?: string[];
   reviews?: string[];
@@ -31,7 +37,7 @@ export function plan(config: Prepared, results: unknown[]): Job[] {
   if (results.length !== 1) throw Error("Expected one search response");
   const body = response(results[0]);
   if (
-    !record(body) ||
+    !record<Search["response"]["data"]>(body) ||
     typeof body.total_count !== "number" ||
     body.incomplete_results !== false ||
     !Number.isSafeInteger(body.total_count) ||
@@ -43,7 +49,7 @@ export function plan(config: Prepared, results: unknown[]): Job[] {
   if (!body.total_count) return [];
   const item = body.items[0];
   if (
-    !record(item) ||
+    !record<Hit>(item) ||
     typeof item.updated_at !== "string" ||
     typeof item.number !== "number"
   )
@@ -89,23 +95,34 @@ export function plan(config: Prepared, results: unknown[]): Job[] {
     title: item.title.slice(0, 160),
     description: (item.body ?? "").slice(0, 600),
   };
-  const prefix = "/repos/" + topic.repo;
+  const [owner, name] = repo.split("/");
+  const shared = { owner, repo: name, per_page: 5 };
+  const comments = {
+    ...shared,
+    issue_number: topic.number,
+  } satisfies Comments["parameters"];
+  const prefix = "/repos/" + comments.owner + "/" + comments.repo;
   const jobs: Job[] = [
     {
       json: {
         topic,
         kind: "comments",
-        path: prefix + "/issues/" + topic.number + "/comments?per_page=5",
+        path: `${prefix}/issues/${comments.issue_number}/comments?per_page=${comments.per_page}`,
       },
     },
   ];
-  if (topic.type === "PR")
+  if (topic.type === "PR") {
+    const reviews = {
+      ...shared,
+      pull_number: topic.number,
+    } satisfies Reviews["parameters"];
     jobs.push({
       json: {
         kind: "reviews",
-        path: prefix + "/pulls/" + topic.number + "/reviews?per_page=5",
+        path: `${prefix}/pulls/${reviews.pull_number}/reviews?per_page=${reviews.per_page}`,
       },
     });
+  }
   return jobs;
 }
 
@@ -128,7 +145,7 @@ export function summarize(config: Prepared, jobs: Job[], pages: unknown[]) {
     const excerpts: string[] = [];
     topic[kind] = excerpts;
     for (const row of body) {
-      if (!record(row)) throw Error("Invalid entry");
+      if (!record<Comment & Review>(row)) throw Error("Invalid entry");
       const link = kind === "reviews" ? row.pull_request_url : row.issue_url;
       const expected =
         "https://api.github.com/repos/" +
