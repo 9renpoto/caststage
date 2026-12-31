@@ -7,9 +7,11 @@ import type {
 import { record, list } from "../workflows/github-podcast/guards.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import workflow from "../generated/github-podcast.json" with { type: "json" };
+import { readFileSync } from "node:fs";
+import { build } from "../workflows/github-podcast/workflow.ts";
 import { prepare, verify } from "../workflows/github-podcast/logic.ts";
 
+const workflow = build();
 const now = "2030-04-02T00:00:00Z";
 const origin = "https://service.invalid";
 const config = {
@@ -67,6 +69,30 @@ async function run(name: string, items: unknown[] = [], buffer?: Uint8Array) {
 const speak = (value: unknown, done = true) =>
   run("Prepare speech", [{ json: { response: JSON.stringify(value), done } }]);
 
+test("the CLI export matches an independent build byte for byte", () => {
+  const file = new URL("../generated/github-podcast.json", import.meta.url);
+  const exported = readFileSync(file, "utf8");
+  assert.equal(exported, JSON.stringify(workflow, null, 2) + "\n");
+  assert.deepEqual(JSON.parse(exported), workflow);
+  assert.doesNotMatch(
+    exported,
+    /"(credentials|pinData|authorization|accessToken|apiKey|password)"\s*:/i,
+  );
+  const defaults = javascript("Configure").match(
+    /const config = (\{[\s\S]*?\})\nreturn search/,
+  );
+  assert.ok(defaults);
+  assert.deepEqual(JSON.parse(defaults[1]), {
+    user: "",
+    hours: 24,
+    model: "",
+    voices: [0, 1],
+    ollama: "",
+    vvoxd: "",
+    castd: "",
+  });
+});
+
 test("inactive, no bindings, single guarded path", async () => {
   assert.equal(workflow.active, false);
   await assert.rejects(run("Configure"), /Configure/);
@@ -82,11 +108,11 @@ test("inactive, no bindings, single guarded path", async () => {
   }
   for (const name of ["Search threads", "Read GitHub pages", "Publish"])
     assert.equal(node(name).parameters.genericAuthType, "httpBearerAuth");
-  assert.match(node("Search threads").parameters.url ?? "", /search\/issues/);
+  assert.match(String(node("Search threads").parameters.url), /search\/issues/);
   assert.equal(workflow.nodes.at(-2)?.name, "Check audio");
   assert.equal(workflow.nodes.at(-1)?.parameters.method, "PUT");
   assert.match(
-    node("Search threads").parameters.url ?? "",
+    String(node("Search threads").parameters.url),
     /sort=updated&order=desc&per_page=1$/,
   );
   assert.doesNotMatch(JSON.stringify(workflow), /\/events\//);
@@ -258,11 +284,9 @@ test("all exported Code nodes parse as standalone JavaScript", () => {
 });
 
 test("the typed builder and core agree with exported JavaScript", async () => {
-  const { build } = await import("../workflows/github-podcast/workflow.ts");
   const { search, plan, summarize } = await import(
     "../workflows/github-podcast/discussions.ts"
   );
-  assert.deepEqual(build(), workflow);
   const window = search(prepare(config, now)[0].json)[0].json;
   const jobs = plan(window, [page(result)]);
   assert.deepEqual(await run("Plan requests", [page(result)]), jobs);

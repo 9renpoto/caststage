@@ -22,7 +22,12 @@ Private content can reach Ollama, vvoxd and castd through excerpts, scripts
 and audio. Use trusted services, authenticate RSS and media downloads, and
 minimize execution and log retention. Output is not automatically private.
 
-[Setup and limits](SETUP.md) · [Import JSON](generated/github-podcast.json)
+[Get the workflow and configure n8n](SETUP.md)
+
+The JSON is a build output ignored by Git. Run `npm run build` locally or
+download and extract the `caststage-n8n` artifact from a successful CI run.
+For a versioned build, look for `github-podcast.json` under the matching
+[Release](https://github.com/9renpoto/caststage/releases) when available.
 
 Edit TypeScript in `workflows/github-podcast/`. Node.js 24 strips erasable types
 when loading the builder. Code nodes contain standalone JavaScript and need no
@@ -64,7 +69,12 @@ fine-grained PAT を使い、Issues、Pull requests、Metadata の読み取り�
 信頼できる接続先を使用し、RSS と音声に認証を設け、ログと実行履歴の保存を制限してください。
 出力は自動で非公開になりません。
 
-[導入手順と制約](SETUP.md) · [インポート用 JSON](generated/github-podcast.json)
+[ワークフローの取得と n8n の設定](SETUP.md)
+
+JSON は Git の追跡対象外です。ローカルで `npm run build` を実行するか、
+成功した CI の成果物 `caststage-n8n` をダウンロードして展開してください。
+特定バージョンは、該当する [Release](https://github.com/9renpoto/caststage/releases) に
+`github-podcast.json` が添付されていれば取得できます。
 
 正本は `workflows/github-podcast/` の TypeScript です。Node.js 24 が読み込み時に
 型を除去し、Code ノードには追加パッケージ不要の JavaScript が入ります。

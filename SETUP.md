@@ -1,6 +1,24 @@
 # Setup and limits
 
-1. Import `generated/github-podcast.json` into n8n and keep it inactive.
+## Get the JSON
+
+- **Local build** — With Node.js 24, run `npm ci --ignore-scripts` and
+  `npm run check` from the repository root. This builds and verifies
+  `generated/github-podcast.json`. Use `npm run build` to regenerate it alone.
+  Keep local settings elsewhere because builds overwrite this file.
+- **CI** — Sign in to GitHub, open Actions → CI and choose a successful run
+  for the intended PR or commit. Under Artifacts, download `caststage-n8n`
+  and extract `github-podcast.json`. Check the source before importing PR
+  builds. If the artifact expired, build the corresponding commit locally.
+- **Versioned releases** — When available, download `github-podcast.json`
+  from the matching GitHub Release assets. Maintainers can attach the
+  verified JSON from the matching tag's CI run to an existing draft release
+  with `gh release upload TAG github-podcast.json` from the extracted directory.
+  Replace TAG with the actual tag. CI does not create or publish releases.
+
+## Configure n8n
+
+1. Import `github-podcast.json` into n8n and keep it inactive.
    In **Configure** edit the config object. Set `user` to a GitHub login,
    `hours` to the lookback from execution time (1–720, default 24). **Daily** runs at
    07:00 UTC by default. Adjust its time and the workflow timezone together.
@@ -42,7 +60,22 @@ audio downloads with authentication. The upload credential alone cannot do this.
 <details>
 <summary>日本語</summary>
 
-1. n8n に `generated/github-podcast.json` を読み込み、無効のままにします。
+## JSON の取得
+
+- **ローカルビルド** — Node.js 24 でリポジトリ直下から `npm ci --ignore-scripts`、
+  `npm run check` の順に実行し、`generated/github-podcast.json` を生成・検証します。
+  再生成のみなら `npm run build` を使います。上書きされるため個別設定は別に保管してください。
+- **CI** — GitHub にログインし、Actions → CI で該当 PR またはコミットの成功した実行を開きます。
+  Artifacts から `caststage-n8n` をダウンロードし、`github-podcast.json` を展開します。
+  PR 版のインポート前にソースを確認してください。保存期限が切れていれば該当コミットでビルドします。
+- **バージョン指定** — 該当する GitHub Release の Assets に `github-podcast.json` が
+  あれば取得できます。メンテナーは同じタグの CI で検証した JSON を展開し、そのディレクトリで
+  `gh release upload TAG github-podcast.json` の TAG を実際のタグに置き換えて、
+  既存のドラフト Release に添付できます。CI は Release を作成・公開しません。
+
+## n8n の設定
+
+1. n8n に `github-podcast.json` を読み込み、無効のままにします。
    **Configure** の config で `user` に GitHub ログイン名、`hours` に実行時点から
    遡る時間（1〜720、既定 24）を指定します。
    **Daily** の既定は毎日 07:00 UTC です。時刻とワークフローのタイムゾーンを調整します。
