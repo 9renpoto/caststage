@@ -20,10 +20,13 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: latest
+          node-version: 24
+
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
 
       - name: Check generated workflow
-        run: node scripts/build-n8n-workflows.mjs --check
+        run: node scripts/build-n8n-workflows.ts --check
 
       - name: Run tests with coverage
         run: |
@@ -31,7 +34,7 @@ jobs:
           node --test --experimental-test-coverage \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
-            .github/scripts/*.test.ts test/*.test.mjs
+            .github/scripts/*.test.ts test/*.test.ts
 
       - name: Run Octocov
         uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2

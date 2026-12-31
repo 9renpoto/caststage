@@ -1,6 +1,20 @@
-export function prepare(config, now) {
+import { record, list, response } from "./guards.ts";
+export type Prepared = ReturnType<typeof prepare>[number]["json"];
+export function prepare(config: unknown, now: string) {
+  if (!record(config)) throw Error("Invalid config");
   const { user, hours, requests, model, voices, ollama, vvoxd, castd } = config;
   if (
+    typeof hours !== "number" ||
+    typeof requests !== "number" ||
+    typeof model !== "string" ||
+    typeof ollama !== "string" ||
+    typeof vvoxd !== "string" ||
+    typeof castd !== "string" ||
+    !list(voices) ||
+    !voices.every(
+      (v): v is number =>
+        typeof v === "number" && Number.isSafeInteger(v) && v >= 0,
+    ) ||
     typeof user !== "string" ||
     user.endsWith("-") ||
     user.includes("--") ||
@@ -15,7 +29,6 @@ export function prepare(config, now) {
     !model.trim() ||
     voices.length !== 2 ||
     new Set(voices).size !== 2 ||
-    !voices.every((n) => Number.isSafeInteger(n) && n >= 0) ||
     ![ollama, vvoxd, castd].every((url) =>
       /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(url),
     )
@@ -26,23 +39,44 @@ export function prepare(config, now) {
   }
   const end = Date.parse(now);
   return Array.from({ length: requests }, (_, index) => ({
-    json: { ...config, start: end - hours * 3600000, end, page: index + 1 },
+    json: {
+      user,
+      hours,
+      requests,
+      model,
+      voices,
+      ollama,
+      vvoxd,
+      castd,
+      start: end - hours * 3600000,
+      end,
+      page: index + 1,
+    },
   }));
 }
 
-export function select(config, pages) {
+export function select(config: Prepared, pages: unknown[]) {
   if (pages.length !== config.requests) throw Error("Missing page");
-  const counts = new Map();
-  const seen = new Set();
-  for (const {
-    json: { body, statusCode },
-  } of pages) {
-    if (statusCode !== 200 || !Array.isArray(body) || body.length > 100)
-      throw Error("Invalid event page");
+  const counts = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const page of pages) {
+    const body = response(page);
+    if (!list(body) || body.length > 100) throw Error("Invalid event page");
     for (const event of body) {
-      const repo = event.repo?.name;
+      if (
+        !record(event) ||
+        !record(event.repo) ||
+        !record(event.actor) ||
+        typeof event.created_at !== "string"
+      )
+        continue;
+      const repo = event.repo.name;
       const time = Date.parse(event.created_at);
       if (
+        typeof repo !== "string" ||
+        typeof event.actor.login !== "string" ||
+        typeof event.id !== "string" ||
+        typeof event.type !== "string" ||
         event.public !== true ||
         !event.id ||
         seen.has(event.id) ||
@@ -78,11 +112,15 @@ export function select(config, pages) {
   ];
 }
 
-export function dialogue(config, result) {
+export function dialogue(config: Prepared, result: unknown) {
+  if (!record(result) || typeof result.response !== "string")
+    throw Error("Invalid generation");
   if (result.done !== true || result.done_reason === "length" || result.error)
     throw Error("Incomplete generation");
-  const { title, description, turns } = JSON.parse(result.response);
-  function clean(s) {
+  const parsed: unknown = JSON.parse(result.response);
+  if (!record(parsed)) throw Error("Invalid script");
+  const { title, description, turns } = parsed;
+  function clean(s: unknown) {
     if (
       typeof s !== "string" ||
       !s.trim() ||
@@ -92,12 +130,7 @@ export function dialogue(config, result) {
       throw Error("Invalid text");
     return s.trim().replace(/\s+/g, " ");
   }
-  if (
-    !Array.isArray(turns) ||
-    turns.length < 4 ||
-    turns.length > 12 ||
-    turns.length % 2
-  )
+  if (!list(turns) || turns.length < 4 || turns.length > 12 || turns.length % 2)
     throw Error("Invalid dialogue");
   return [
     {
@@ -115,7 +148,7 @@ export function dialogue(config, result) {
 }
 
 // Accept a contiguous MPEG Layer III stream with an optional leading ID3v2 tag.
-export function verify(data, mime) {
+export function verify(data: Uint8Array, mime: unknown) {
   if (mime !== "audio/mpeg") throw Error("Expected MP3");
   let offset = 0;
   if (data[0] === 73 && data[1] === 68 && data[2] === 51) {

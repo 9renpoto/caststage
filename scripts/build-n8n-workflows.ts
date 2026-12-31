@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { build } from "../workflows/github-podcast/workflow.mjs";
+import { build } from "../workflows/github-podcast/workflow.ts";
 
 const path = new URL("../generated/github-podcast.json", import.meta.url);
 const content = JSON.stringify(build(), null, 2) + "\n";

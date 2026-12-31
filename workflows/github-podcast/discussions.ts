@@ -1,7 +1,26 @@
+import { record, list, response } from "./guards.ts";
+import type { Prepared, select as selectEvents } from "./logic.ts";
+type Topic = {
+  repo: string;
+  number: number;
+  type: string;
+  title: string;
+  description: string;
+  comments?: string[];
+  reviews?: string[];
+};
+type Job = {
+  json: {
+    path: string;
+    kind: "events" | "comments" | "reviews";
+    topic?: Topic;
+  };
+};
 // Search uses whole seconds. Use the last completed second as the inclusive upper bound.
-export function search(config) {
+export function search(config: Prepared) {
   const end = Math.floor(config.end / 1000) * 1000;
-  const iso = (time) => new Date(time).toISOString().replace(".000Z", "Z");
+  const iso = (time: number) =>
+    new Date(time).toISOString().replace(".000Z", "Z");
   const range = iso(end - config.hours * 3600000) + ".." + iso(end - 1000);
   const query = encodeURIComponent(
     "is:public involves:" + config.user + " updated:" + range,
@@ -11,15 +30,16 @@ export function search(config) {
   ];
 }
 
-export function plan(config, results) {
+export function plan(config: Prepared, results: unknown[]): Job[] {
   if (results.length !== 1) throw Error("Expected one search response");
-  const { statusCode, body } = results[0].json;
+  const body = response(results[0]);
   if (
-    statusCode !== 200 ||
+    !record(body) ||
+    typeof body.total_count !== "number" ||
     body.incomplete_results !== false ||
     !Number.isSafeInteger(body.total_count) ||
     body.total_count < 0 ||
-    !Array.isArray(body.items) ||
+    !list(body.items) ||
     body.items.length !== Math.min(1, body.total_count)
   )
     throw Error("Incomplete search");
@@ -36,6 +56,12 @@ export function plan(config, results) {
     }));
   }
   const item = body.items[0];
+  if (
+    !record(item) ||
+    typeof item.updated_at !== "string" ||
+    typeof item.number !== "number"
+  )
+    throw Error("Invalid issue");
   const match =
     typeof item.repository_url === "string" &&
     /^https:\/\/api\.github\.com\/repos\/([a-z0-9-]+\/[a-z0-9_.-]+)$/i.exec(
@@ -46,7 +72,7 @@ export function plan(config, results) {
     !match ||
     /\/\.{1,2}$/.test(match[1]) ||
     item.private === true ||
-    item.repository?.private === true ||
+    (record(item.repository) && item.repository.private === true) ||
     !Number.isSafeInteger(item.number) ||
     item.number < 1 ||
     !(updated >= config.start && updated < config.end) ||
@@ -64,7 +90,7 @@ export function plan(config, results) {
     description: (item.body ?? "").slice(0, 600),
   };
   const prefix = "/repos/" + repo;
-  const jobs = [
+  const jobs: Job[] = [
     {
       json: {
         topic,
@@ -83,21 +109,28 @@ export function plan(config, results) {
   return jobs;
 }
 
-export function summarize(config, jobs, pages, select) {
+export function summarize(
+  config: Prepared,
+  jobs: Job[],
+  pages: unknown[],
+  select: typeof selectEvents,
+) {
   if (!jobs.length || pages.length !== jobs.length)
     throw Error("Missing responses");
   if (jobs[0].json.kind === "events") return select(config, pages);
+  if (!jobs[0].json.topic) throw Error("Missing topic");
   const topic = { ...jobs[0].json.topic };
   for (const [i, page] of pages.entries()) {
-    const { statusCode, body } = page.json;
+    const body = response(page);
     const { kind } = jobs[i].json;
-    if (statusCode !== 200 || !Array.isArray(body) || body.length > 5)
+    if (kind === "events" || !list(body) || body.length > 5)
       throw Error("Invalid discussion page");
-    topic[kind] = [];
+    const excerpts: string[] = [];
+    topic[kind] = excerpts;
     for (const row of body) {
-      const time = Date.parse(
-        kind === "reviews" ? row.submitted_at : row.created_at,
-      );
+      if (!record(row)) throw Error("Invalid entry");
+      const date = kind === "reviews" ? row.submitted_at : row.created_at;
+      const time = typeof date === "string" ? Date.parse(date) : NaN;
       if (
         !Number.isFinite(time) ||
         !(row.body === null || typeof row.body === "string")
@@ -105,7 +138,7 @@ export function summarize(config, jobs, pages, select) {
         throw Error("Invalid discussion entry");
       if (time < config.start || time >= config.end) continue;
       const text = (row.body ?? "").trim().slice(0, 300);
-      if (text) topic[kind].push(text);
+      if (text) excerpts.push(text);
     }
   }
   return [

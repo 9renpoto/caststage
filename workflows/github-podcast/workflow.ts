@@ -1,21 +1,69 @@
-import { search, plan, summarize } from "./discussions.mjs";
-import { prepare, select, dialogue, verify } from "./logic.mjs";
+import { search, plan, summarize } from "./discussions.ts";
+import { prepare, select, dialogue, verify } from "./logic.ts";
 
-const defaults = {
-  user: "",
-  hours: 24,
-  requests: 1,
-  model: "",
-  voices: [0, 1],
-  ollama: "",
-  vvoxd: "",
-  castd: "",
+import { record, list, response } from "./guards.ts";
+type Params = Record<string, unknown>;
+type Stage = {
+  id: string;
+  name: string;
+  type: string;
+  typeVersion: number;
+  position: [number, number];
+  parameters: Params;
 };
+type Links = Record<
+  string,
+  { main: { node: string; type: "main"; index: number }[][] }
+>;
+type Bearer = {
+  authentication: "genericCredentialType";
+  genericAuthType: "httpBearerAuth";
+};
+type Post = { method: "POST"; sendBody: true; specifyBody: "json" };
+type Request = { url: string } & (
+  | (Bearer & { method?: never })
+  | (Post & { jsonBody: string })
+  | (Bearer & {
+      method: "PUT";
+      sendBody: true;
+      contentType: "multipart-form-data";
+      bodyParameters: {
+        parameters: (
+          | {
+              parameterType: "formBinaryData";
+              name: "audio";
+              inputDataFieldName: "audio";
+            }
+          | { parameterType: string; name: string; value: string }
+        )[];
+      };
+    })
+);
+type ResponseOptions =
+  | { responseFormat: "json"; fullResponse?: boolean }
+  | { responseFormat: "file"; outputPropertyName: "audio" }
+  | Record<string, never>;
+const defaults: Omit<import("./logic.ts").Prepared, "start" | "end" | "page"> =
+  {
+    user: "",
+    hours: 24,
+    requests: 1,
+    model: "",
+    voices: [0, 1],
+    ollama: "",
+    vvoxd: "",
+    castd: "",
+  };
 
 export function build() {
-  const nodes = [];
-  const connections = {};
-  function add(name, type, typeVersion, parameters) {
+  const nodes: Stage[] = [];
+  const connections: Links = {};
+  function add(
+    name: string,
+    type: "code" | "httpRequest" | "scheduleTrigger",
+    typeVersion: number,
+    parameters: Params,
+  ) {
     const previous = nodes.at(-1);
     if (previous)
       connections[previous.name] = {
@@ -30,13 +78,23 @@ export function build() {
       parameters,
     });
   }
-  const code = (name, fn, body) =>
-    add(name, "code", 2, { jsCode: fn.toString() + "\n" + body });
-  const bearer = {
+  const code = (
+    name: string,
+    fn: (...args: never[]) => unknown,
+    body: string,
+  ) =>
+    add(name, "code", 2, {
+      jsCode: [record, list, response, fn].join("\n") + "\n" + body,
+    });
+  const bearer: Bearer = {
     authentication: "genericCredentialType",
     genericAuthType: "httpBearerAuth",
   };
-  function http(name, parameters, response = {}) {
+  function http(
+    name: string,
+    parameters: Request,
+    response: ResponseOptions = {},
+  ) {
     add(name, "httpRequest", 4.2, {
       ...parameters,
       options: {
@@ -47,7 +105,7 @@ export function build() {
     });
   }
   const config = "$('Configure').first().json";
-  const post = { method: "POST", sendBody: true, specifyBody: "json" };
+  const post: Post = { method: "POST", sendBody: true, specifyBody: "json" };
   add("Daily", "scheduleTrigger", 1.2, {
     rule: {
       interval: [
@@ -68,7 +126,7 @@ export function build() {
       JSON.stringify(defaults, null, 2) +
       "\nreturn search(prepare(config, new Date().toISOString())[0].json)",
   );
-  const page = { fullResponse: true, responseFormat: "json" };
+  const page: ResponseOptions = { fullResponse: true, responseFormat: "json" };
   http(
     "Search public threads",
     {
