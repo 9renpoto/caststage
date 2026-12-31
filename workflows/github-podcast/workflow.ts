@@ -1,5 +1,5 @@
 import { search, plan, summarize } from "./discussions.ts";
-import { prepare, select, dialogue, verify } from "./logic.ts";
+import { prepare, dialogue, verify } from "./logic.ts";
 
 import { record, list, response } from "./guards.ts";
 type Params = Record<string, unknown>;
@@ -43,17 +43,15 @@ type ResponseOptions =
   | { responseFormat: "json"; fullResponse?: boolean }
   | { responseFormat: "file"; outputPropertyName: "audio" }
   | Record<string, never>;
-const defaults: Omit<import("./logic.ts").Prepared, "start" | "end" | "page"> =
-  {
-    user: "",
-    hours: 24,
-    requests: 1,
-    model: "",
-    voices: [0, 1],
-    ollama: "",
-    vvoxd: "",
-    castd: "",
-  };
+const defaults: Omit<import("./logic.ts").Prepared, "start" | "end"> = {
+  user: "",
+  hours: 24,
+  model: "",
+  voices: [0, 1],
+  ollama: "",
+  vvoxd: "",
+  castd: "",
+};
 
 export function build() {
   const nodes: Stage[] = [];
@@ -128,7 +126,7 @@ export function build() {
   );
   const page: ResponseOptions = { fullResponse: true, responseFormat: "json" };
   http(
-    "Search public threads",
+    "Search threads",
     {
       ...bearer,
       url: "=https://api.github.com/search/issues?q={{ $json.query }}&sort=updated&order=desc&per_page=1",
@@ -137,17 +135,14 @@ export function build() {
   );
   code("Plan requests", plan, "return plan(" + config + ", $input.all())");
   http(
-    "Read public pages",
+    "Read GitHub pages",
     { ...bearer, url: "=https://api.github.com{{ $json.path }}" },
     page,
   );
   code(
-    "Rank topics",
-    select,
-    summarize.toString() +
-      "\nreturn summarize(" +
-      config +
-      ", $('Plan requests').all(), $input.all(), select)",
+    "Prepare excerpts",
+    summarize,
+    "return summarize(" + config + ", $('Plan requests').all(), $input.all())",
   );
   http(
     "Write script",
@@ -211,7 +206,7 @@ return [{json:$('Prepare speech').first().json,binary}]`,
     },
   });
   return {
-    name: "caststage | Public GitHub podcast",
+    name: "caststage | GitHub podcast",
     active: false,
     nodes,
     connections,
