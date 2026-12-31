@@ -14,3 +14,13 @@ steps {
     //     check = "mypy {{ files }}"
     // }
 }
+
+hooks {
+  ["pre-commit"] {
+    steps {
+      ["caststage"] {
+        check = "node --test test/*.test.mjs"
+      }
+    }
+  }
+}
