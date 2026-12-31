@@ -19,7 +19,7 @@ hooks {
   ["pre-commit"] {
     steps {
       ["caststage"] {
-        check = "node --test test/*.test.mjs"
+        check = "node scripts/build-n8n-workflows.mjs --check && node --test test/*.test.mjs"
       }
     }
   }
