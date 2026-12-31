@@ -85,12 +85,9 @@ test("inactive, no bindings, single guarded path", async () => {
       workflow.nodes[i + 1]?.name,
     );
   }
-  for (const name of ["Search public threads", "Read public pages", "Publish"])
+  for (const name of ["Search threads", "Read GitHub pages", "Publish"])
     assert.equal(node(name).parameters.genericAuthType, "httpBearerAuth");
-  assert.match(
-    node("Search public threads").parameters.url ?? "",
-    /search\/issues/,
-  );
+  assert.match(node("Search threads").parameters.url ?? "", /search\/issues/);
   assert.equal(workflow.nodes.at(-2)?.name, "Check audio");
   assert.equal(workflow.nodes.at(-1)?.parameters.method, "PUT");
   assert.throws(() => prepare({ ...config, requests: 4 }, now));
@@ -289,4 +286,143 @@ test("the typed builder and core agree with exported JavaScript", async () => {
     summarize(window, fallback, [page([event])], select),
     select(window, [page([event])]),
   );
+});
+
+test("private access requires explicit scope and never falls back to Events", async () => {
+  const { search, plan, summarize } = await import(
+    "../workflows/github-podcast/discussions.ts"
+  );
+  const { select } = await import("../workflows/github-podcast/logic.ts");
+  const scoped = {
+    ...config,
+    includePrivate: true,
+    allowedRepos: ["Example/Demo"],
+  };
+  for (const allowedRepos of [
+    [],
+    ["a/b", "c/d"],
+    ["a/.."],
+    ["a/b is:public"],
+    ["a/b%20"],
+    ["a/b/c"],
+    [null],
+    "a/b",
+  ]) {
+    assert.throws(() => prepare({ ...scoped, allowedRepos }, now));
+  }
+  for (const includePrivate of [false, "true", 1, null])
+    assert.throws(() => prepare({ ...scoped, includePrivate }, now));
+  const settings = search(prepare(scoped, now)[0].json);
+  const window = settings[0].json;
+  assert.match(
+    decodeURIComponent(window.query),
+    /^repo:example\/demo involves:sample-account updated:/,
+  );
+  const generated = compile(
+    "Date",
+    javascript("Configure").replace(
+      /const config = [\s\S]+?\nreturn search/,
+      "const config = " + JSON.stringify(scoped) + "\nreturn search",
+    ),
+  );
+  assert.deepEqual(
+    await generated(
+      class extends Date {
+        constructor(value = now) {
+          super(value);
+        }
+      },
+    ),
+    settings,
+  );
+  const original = { ...context };
+  try {
+    context.Configure = settings;
+    const empty = { ...result, total_count: 0, items: [] };
+    assert.deepEqual(await run("Plan requests", [page(empty)]), []);
+    assert.throws(() => select(window, [page([event])]));
+    for (const code of [401, 403, 429])
+      await assert.rejects(run("Plan requests", [page(empty, code)]));
+    for (const fields of [
+      { repository_url: "https://api.github.com/repos/example/other" },
+      { repository: { visibility: "internal" } },
+      { private: "true" },
+      { repository: { full_name: "example/other" } },
+    ]) {
+      await assert.rejects(
+        run("Plan requests", [
+          page({ ...result, items: [{ ...hit, ...fields }] }),
+        ]),
+      );
+    }
+    const input = [page({ ...result, items: [{ ...hit, private: true }] })];
+    const jobs = plan(window, input);
+    assert.deepEqual(await run("Plan requests", input), jobs);
+    assert.equal(1 + jobs.length, 4);
+    assert.deepEqual(
+      jobs.map((j) => j.json.path),
+      [
+        "/repos/example/demo/issues/7/comments?per_page=5",
+        "/repos/example/demo/pulls/7/reviews?per_page=5",
+        "/repos/example/demo",
+      ],
+    );
+    context["Plan requests"] = jobs;
+    const comment = {
+      created_at: event.created_at,
+      body: "Synthetic",
+      issue_url: hit.repository_url + "/issues/7",
+    };
+    const review = {
+      submitted_at: event.created_at,
+      body: "Synthetic",
+      pull_request_url: hit.repository_url + "/pulls/7",
+    };
+    const repo = {
+      full_name: "example/demo",
+      private: true,
+      visibility: "private",
+    };
+    const pages = [page(Array(5).fill(comment)), page([review]), page(repo)];
+    const [item] = await run("Rank topics", pages);
+    assert.deepEqual(item.json, summarize(window, jobs, pages, select)[0].json);
+    for (const invalid of [
+      page({ ...repo, visibility: "public" }),
+      page({ ...repo, full_name: "example/other" }),
+      page({}),
+      page(repo, 403),
+    ])
+      await assert.rejects(run("Rank topics", [pages[0], pages[1], invalid]));
+    for (const invalid of [
+      page(Array(6).fill(comment)),
+      page([{ ...comment, issue_url: "https://ignored.invalid" }]),
+      page([], 401),
+      page([], 429),
+    ])
+      await assert.rejects(run("Rank topics", [invalid, pages[1], pages[2]]));
+    await assert.rejects(
+      run("Rank topics", [
+        pages[0],
+        page([
+          { ...review, pull_request_url: hit.repository_url + "/pulls/8" },
+        ]),
+        pages[2],
+      ]),
+    );
+    const issueJobs = plan(window, [
+      page({ ...result, items: [{ ...hit, pull_request: undefined }] }),
+    ]);
+    assert.equal(issueJobs.length, 2);
+    assert.equal(
+      summarize(
+        window,
+        issueJobs,
+        [page([]), page({ ...repo, private: false, visibility: "public" })],
+        select,
+      ).length,
+      1,
+    );
+  } finally {
+    Object.assign(context, original);
+  }
 });

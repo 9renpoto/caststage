@@ -48,6 +48,8 @@ const defaults: Omit<import("./logic.ts").Prepared, "start" | "end" | "page"> =
     user: "",
     hours: 24,
     requests: 1,
+    includePrivate: false,
+    allowedRepos: [],
     model: "",
     voices: [0, 1],
     ollama: "",
@@ -128,7 +130,7 @@ export function build() {
   );
   const page: ResponseOptions = { fullResponse: true, responseFormat: "json" };
   http(
-    "Search public threads",
+    "Search threads",
     {
       ...bearer,
       url: "=https://api.github.com/search/issues?q={{ $json.query }}&sort=updated&order=desc&per_page=1",
@@ -137,7 +139,7 @@ export function build() {
   );
   code("Plan requests", plan, "return plan(" + config + ", $input.all())");
   http(
-    "Read public pages",
+    "Read GitHub pages",
     { ...bearer, url: "=https://api.github.com{{ $json.path }}" },
     page,
   );
@@ -211,7 +213,7 @@ return [{json:$('Prepare speech').first().json,binary}]`,
     },
   });
   return {
-    name: "caststage | Public GitHub podcast",
+    name: "caststage | GitHub podcast",
     active: false,
     nodes,
     connections,

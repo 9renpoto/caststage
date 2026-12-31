@@ -2,6 +2,22 @@ import { record, list, response } from "./guards.ts";
 export type Prepared = ReturnType<typeof prepare>[number]["json"];
 export function prepare(config: unknown, now: string) {
   if (!record(config)) throw Error("Invalid config");
+  const { includePrivate = false, allowedRepos = [] } = config;
+  if (
+    typeof includePrivate !== "boolean" ||
+    !list(allowedRepos) ||
+    allowedRepos.length !== (includePrivate ? 1 : 0) ||
+    !allowedRepos.every(
+      (repo): repo is string =>
+        typeof repo === "string" &&
+        /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i.test(
+          repo,
+        ) &&
+        !repo.split("/")[0].includes("--") &&
+        !/\/\.{1,2}$/.test(repo),
+    )
+  )
+    throw Error("Configure exactly one allowed repository for private access");
   const { user, hours, requests, model, voices, ollama, vvoxd, castd } = config;
   if (
     typeof hours !== "number" ||
@@ -40,6 +56,8 @@ export function prepare(config: unknown, now: string) {
   const end = Date.parse(now);
   return Array.from({ length: requests }, (_, index) => ({
     json: {
+      includePrivate,
+      allowedRepos: allowedRepos.map((repo) => repo.toLowerCase()),
       user,
       hours,
       requests,
@@ -56,6 +74,7 @@ export function prepare(config: unknown, now: string) {
 }
 
 export function select(config: Prepared, pages: unknown[]) {
+  if (config.includePrivate) throw Error("Events disabled for scoped access");
   if (pages.length !== config.requests) throw Error("Missing page");
   const counts = new Map<string, number>();
   const seen = new Set<string>();
