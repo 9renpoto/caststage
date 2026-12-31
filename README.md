@@ -14,13 +14,15 @@ GitHub requests. Public excerpts sent to Ollama may contain untrusted text.
 
 [Setup and limits](SETUP.md) · [Import JSON](generated/github-podcast.json)
 
-Edit the source in `workflows/github-podcast/`. With Node.js 24, regenerate
-and check the export and run offline tests with synthetic data.
+Edit TypeScript in `workflows/github-podcast/`. Node.js 24 strips erasable types
+when loading the builder. Code nodes contain standalone JavaScript and need no
+additional packages. CI checks strict types, export consistency and synthetic
+fixtures. Run the final command only if you use hk.
 
 ```sh
-node scripts/build-n8n-workflows.mjs
-node scripts/build-n8n-workflows.mjs --check
-node --test .github/scripts/*.test.ts test/*.test.mjs
+npm ci --ignore-scripts
+npm run build
+npm run check
 hk run pre-commit --all
 ```
 
@@ -40,8 +42,10 @@ GitHub へのリクエストは最大 4 回です。Ollama に送る公開抜粋
 
 [導入手順と制約](SETUP.md) · [インポート用 JSON](generated/github-podcast.json)
 
-正本は `workflows/github-podcast/` です。Node.js 24 で上記のコマンドを実行し、
-JSON を再生成して差分を確認し、合成データでオフラインテストします。
+正本は `workflows/github-podcast/` の TypeScript です。Node.js 24 が読み込み時に
+型を除去し、Code ノードには追加パッケージ不要の JavaScript が入ります。
+CI は厳格な型チェック、生成物の一致、合成データによるテストを確認します。
+上記の最後のコマンドは hk 利用時のみ実行します。
 
 読み辞書、Compose、Community Nodes との統合は今後の検討事項です。
 

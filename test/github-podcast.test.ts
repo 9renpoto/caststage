@@ -1,7 +1,8 @@
+import { record, list } from "../workflows/github-podcast/guards.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import workflow from "../generated/github-podcast.json" with { type: "json" };
-import { prepare, verify } from "../workflows/github-podcast/logic.mjs";
+import { prepare, verify } from "../workflows/github-podcast/logic.ts";
 
 const now = "2030-04-02T00:00:00Z";
 const origin = "https://service.invalid";
@@ -29,40 +30,69 @@ const script = {
   description: "Synthetic",
   turns: ["One", "Two", "Three", "Four"],
 };
-const node = (name) => workflow.nodes.find((n) => n.name === name);
-const AsyncFunction = (async () => {}).constructor;
-const context = {
+function node(name: string) {
+  const result = workflow.nodes.find((n) => n.name === name);
+  assert.ok(result);
+  return result;
+}
+function javascript(name: string) {
+  const source = node(name).parameters.jsCode;
+  assert.ok(typeof source === "string");
+  return source;
+}
+function compile(...parts: string[]) {
+  const body = parts.pop();
+  return Function(...parts, "return (async()=>{" + body + "\n})()");
+}
+const context: Record<string, unknown[]> = {
   Configure: prepare(config, now),
   "Plan requests": [{ json: { kind: "events" } }],
 };
-function run(name, items = [], buffer) {
-  const fn = new AsyncFunction("$input", "$", node(name).parameters.jsCode);
-  return fn.call(
+async function run(name: string, items: unknown[] = [], buffer?: Uint8Array) {
+  const fn = compile("$input", "$", javascript(name));
+  const output: unknown = await fn.call(
     { helpers: { getBinaryDataBuffer: async () => buffer } },
     { all: () => items, first: () => items[0] },
-    (key) => ({ first: () => context[key][0], all: () => context[key] }),
+    (key: string) => ({
+      first: () => context[key][0],
+      all: () => context[key],
+    }),
   );
+  assert.ok(list(output));
+  return output.map((item) => {
+    assert.ok(record(item) && record(item.json));
+    return {
+      json: item.json,
+      ...("binary" in item ? { binary: item.binary } : {}),
+    };
+  });
 }
-const rank = (body) =>
+const rank = (body: unknown) =>
   run("Rank topics", [{ json: { statusCode: 200, body } }]);
-const speak = (value, done = true) =>
+const speak = (value: unknown, done = true) =>
   run("Prepare speech", [{ json: { response: JSON.stringify(value), done } }]);
 
 test("inactive, no bindings, single guarded path", async () => {
   assert.equal(workflow.active, false);
   await assert.rejects(run("Configure"), /Configure/);
   for (const [i, n] of workflow.nodes.entries()) {
-    assert.ok(!n.credentials && !n.onError && !n.continueOnFail);
+    assert.ok(
+      !("credentials" in n) && !("onError" in n) && !("continueOnFail" in n),
+    );
     assert.equal(
-      workflow.connections[n.name]?.main[0][0].node,
+      Object.entries(workflow.connections).find(([key]) => key === n.name)?.[1]
+        .main[0][0].node,
       workflow.nodes[i + 1]?.name,
     );
   }
   for (const name of ["Search public threads", "Read public pages", "Publish"])
     assert.equal(node(name).parameters.genericAuthType, "httpBearerAuth");
-  assert.match(node("Search public threads").parameters.url, /search\/issues/);
-  assert.equal(workflow.nodes.at(-2).name, "Check audio");
-  assert.equal(workflow.nodes.at(-1).parameters.method, "PUT");
+  assert.match(
+    node("Search public threads").parameters.url ?? "",
+    /search\/issues/,
+  );
+  assert.equal(workflow.nodes.at(-2)?.name, "Check audio");
+  assert.equal(workflow.nodes.at(-1)?.parameters.method, "PUT");
   assert.throws(() => prepare({ ...config, requests: 4 }, now));
   assert.deepEqual(
     prepare({ ...config, requests: 3 }, now).map((i) => i.json.page),
@@ -79,6 +109,7 @@ test("reject nonpublic, unknown, out of window and unrelated events", async () =
   ].map((fields, i) => ({ ...event, ...fields, id: String(i + 5) }));
   assert.deepEqual(await rank(excluded), []);
   const [item] = await rank([...excluded, event, event]);
+  assert.ok(typeof item.json.prompt === "string");
   assert.deepEqual(JSON.parse(item.json.prompt), [
     ["example/demo PushEvent", 1],
   ]);
@@ -90,22 +121,29 @@ test("stop on partial model output or broken audio", async () => {
   await assert.rejects(speak({ ...script, title: "" }));
   const binary = { audio: { mimeType: "audio/mpeg" } };
   await assert.rejects(run("Check audio", [{ binary }], new Uint8Array(0)));
-  assert.throws(() => verify([], "text/html"));
+  assert.throws(() => verify(new Uint8Array(), "text/html"));
   // Frame headers with dummy bytes only, no synthesized content.
   const bytes = new Uint8Array(834);
   for (const i of [0, 417]) bytes.set([255, 251, 144, 0], i);
   await assert.rejects(run("Check audio", [{ binary }], bytes.slice(0, -1)));
   context["Prepare speech"] = await speak(script);
   const [item] = await run("Check audio", [{ binary }], bytes);
+  assert.ok(list(item.json.segments));
   assert.deepEqual(
-    item.json.segments.map((s) => s.voice),
+    item.json.segments.map((s) => {
+      assert.ok(record(s));
+      return s.voice;
+    }),
     [1, 2, 1, 2],
   );
+  assert.ok(record(item.binary) && record(item.binary.audio));
   assert.equal(item.binary.audio.fileName, "episode.mp3");
   assert.equal(item.json.title, script.title);
 });
 
-const page = (body, statusCode = 200) => ({ json: { body, statusCode } });
+const page = (body: unknown, statusCode = 200) => ({
+  json: { body, statusCode },
+});
 const hit = {
   repository_url: "https://api.github.com/repos/example/demo",
   number: 7,
@@ -117,8 +155,8 @@ const hit = {
 };
 const result = { total_count: 20, incomplete_results: false, items: [hit] };
 test("generated search validates login and bounds the inclusive range", async () => {
-  const code = node("Configure").parameters.jsCode;
-  const fn = new AsyncFunction(
+  const code = javascript("Configure");
+  const fn = compile(
     "Date",
     code.replace(
       /const config = [\s\S]+?\nreturn search/,
@@ -192,7 +230,9 @@ test("bounded Issue and PR excerpts through generated nodes", async () => {
       page([comment, { ...comment, created_at: now }]),
       page([{ submitted_at: event.created_at, body: "Feedback" }]),
     ]);
-    const topic = JSON.parse(item.json.prompt);
+    assert.ok(typeof item.json.prompt === "string");
+    const topic: unknown = JSON.parse(item.json.prompt);
+    assert.ok(record(topic) && typeof topic.description === "string");
     assert.equal(topic.description.length, 600);
     assert.deepEqual(topic.comments, ["b".repeat(300)]);
     assert.deepEqual(topic.reviews, ["Feedback"]);
@@ -207,4 +247,46 @@ test("bounded Issue and PR excerpts through generated nodes", async () => {
   } finally {
     context["Plan requests"] = previous;
   }
+});
+
+test("all exported Code nodes parse as standalone JavaScript", () => {
+  for (const stage of workflow.nodes.filter(
+    (n) => n.type === "n8n-nodes-base.code",
+  )) {
+    const body = javascript(stage.name);
+    assert.doesNotMatch(body, /\brequire\(|\bimport\s/);
+    compile("$input", "$", body);
+  }
+});
+
+test("the typed builder and core agree with exported JavaScript", async () => {
+  const { build } = await import("../workflows/github-podcast/workflow.ts");
+  const { search, plan, summarize } = await import(
+    "../workflows/github-podcast/discussions.ts"
+  );
+  const { select } = await import("../workflows/github-podcast/logic.ts");
+  assert.deepEqual(build(), workflow);
+  const window = search(prepare(config, now)[0].json)[0].json;
+  const jobs = plan(window, [page(result)]);
+  assert.deepEqual(await run("Plan requests", [page(result)]), jobs);
+  const pages = [
+    page([{ created_at: event.created_at, body: "Comment" }]),
+    page([{ submitted_at: event.created_at, body: "Review" }]),
+  ];
+  const expected = summarize(window, jobs, pages, select);
+  const previous = context["Plan requests"];
+  try {
+    context["Plan requests"] = jobs;
+    const [output] = await run("Rank topics", pages);
+    assert.deepEqual(output.json, expected[0].json);
+  } finally {
+    context["Plan requests"] = previous;
+  }
+  const fallback = plan(window, [
+    page({ ...result, total_count: 0, items: [] }),
+  ]);
+  assert.deepEqual(
+    summarize(window, fallback, [page([event])], select),
+    select(window, [page([event])]),
+  );
 });
