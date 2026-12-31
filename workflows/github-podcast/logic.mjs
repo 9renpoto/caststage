@@ -1,6 +1,9 @@
 export function prepare(config, now) {
   const { user, hours, requests, model, voices, ollama, vvoxd, castd } = config;
   if (
+    typeof user !== "string" ||
+    user.endsWith("-") ||
+    user.includes("--") ||
     !/^[a-z0-9][a-z0-9-]{0,38}$/i.test(user) ||
     !user ||
     !Number.isInteger(hours) ||
@@ -34,7 +37,7 @@ export function select(config, pages) {
   for (const {
     json: { body, statusCode },
   } of pages) {
-    if (statusCode !== 200 || !Array.isArray(body))
+    if (statusCode !== 200 || !Array.isArray(body) || body.length > 100)
       throw Error("Invalid event page");
     for (const event of body) {
       const repo = event.repo?.name;

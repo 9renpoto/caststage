@@ -1,3 +1,4 @@
+import { search, plan, summarize } from "./discussions.mjs";
 import { prepare, select, dialogue, verify } from "./logic.mjs";
 
 const defaults = {
@@ -62,19 +63,34 @@ export function build() {
   code(
     "Configure",
     prepare,
-    "const config = " +
+    search.toString() +
+      "\nconst config = " +
       JSON.stringify(defaults, null, 2) +
-      "\nreturn prepare(config, new Date().toISOString())",
+      "\nreturn search(prepare(config, new Date().toISOString())[0].json)",
   );
+  const page = { fullResponse: true, responseFormat: "json" };
   http(
-    "Public events",
+    "Search public threads",
     {
       ...bearer,
-      url: "=https://api.github.com/users/{{ $json.user }}/events/public?per_page=100&page={{ $json.page }}",
+      url: "=https://api.github.com/search/issues?q={{ $json.query }}&sort=updated&order=desc&per_page=1",
     },
-    { fullResponse: true, responseFormat: "json" },
+    page,
   );
-  code("Rank topics", select, "return select(" + config + ", $input.all())");
+  code("Plan requests", plan, "return plan(" + config + ", $input.all())");
+  http(
+    "Read public pages",
+    { ...bearer, url: "=https://api.github.com{{ $json.path }}" },
+    page,
+  );
+  code(
+    "Rank topics",
+    select,
+    summarize.toString() +
+      "\nreturn summarize(" +
+      config +
+      ", $('Plan requests').all(), $input.all(), select)",
+  );
   http(
     "Write script",
     {

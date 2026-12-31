@@ -31,13 +31,16 @@ const script = {
 };
 const node = (name) => workflow.nodes.find((n) => n.name === name);
 const AsyncFunction = (async () => {}).constructor;
-const context = { Configure: prepare(config, now) };
+const context = {
+  Configure: prepare(config, now),
+  "Plan requests": [{ json: { kind: "events" } }],
+};
 function run(name, items = [], buffer) {
   const fn = new AsyncFunction("$input", "$", node(name).parameters.jsCode);
   return fn.call(
     { helpers: { getBinaryDataBuffer: async () => buffer } },
     { all: () => items, first: () => items[0] },
-    (key) => ({ first: () => context[key][0] }),
+    (key) => ({ first: () => context[key][0], all: () => context[key] }),
   );
 }
 const rank = (body) =>
@@ -55,9 +58,9 @@ test("inactive, no bindings, single guarded path", async () => {
       workflow.nodes[i + 1]?.name,
     );
   }
-  for (const name of ["Public events", "Publish"])
+  for (const name of ["Search public threads", "Read public pages", "Publish"])
     assert.equal(node(name).parameters.genericAuthType, "httpBearerAuth");
-  assert.match(node("Public events").parameters.url, /events\/public/);
+  assert.match(node("Search public threads").parameters.url, /search\/issues/);
   assert.equal(workflow.nodes.at(-2).name, "Check audio");
   assert.equal(workflow.nodes.at(-1).parameters.method, "PUT");
   assert.throws(() => prepare({ ...config, requests: 4 }, now));
@@ -100,4 +103,108 @@ test("stop on partial model output or broken audio", async () => {
   );
   assert.equal(item.binary.audio.fileName, "episode.mp3");
   assert.equal(item.json.title, script.title);
+});
+
+const page = (body, statusCode = 200) => ({ json: { body, statusCode } });
+const hit = {
+  repository_url: "https://api.github.com/repos/example/demo",
+  number: 7,
+  title: "Synthetic change",
+  body: "a".repeat(900),
+  updated_at: event.created_at,
+  comments_url: "https://ignored.invalid",
+  pull_request: {},
+};
+const result = { total_count: 20, incomplete_results: false, items: [hit] };
+test("generated search validates login and bounds the inclusive range", async () => {
+  const code = node("Configure").parameters.jsCode;
+  const fn = new AsyncFunction(
+    "Date",
+    code.replace(
+      /const config = [\s\S]+?\nreturn search/,
+      "const config = " + JSON.stringify(config) + "\nreturn search",
+    ),
+  );
+  const [item] = await fn(
+    class extends Date {
+      constructor(value = now) {
+        super(value);
+      }
+    },
+  );
+  assert.equal(
+    decodeURIComponent(item.json.query),
+    "is:public involves:sample-account updated:2030-04-01T00:00:00Z..2030-04-01T23:59:59Z",
+  );
+  for (const user of ["bad is:private", "x/y", "a--b", ["x"]])
+    assert.throws(() => prepare({ ...config, user }, now));
+});
+test("only a complete zero result schedules public Events", async () => {
+  const empty = { ...result, total_count: 0, items: [] };
+  const jobs = await run("Plan requests", [page(empty)]);
+  assert.equal(
+    jobs[0].json.path,
+    "/users/sample-account/events/public?per_page=100&page=1",
+  );
+  for (const response of [
+    page(empty, 403),
+    page(empty, 429),
+    page({ ...empty, incomplete_results: true }),
+    page({ ...empty, total_count: 1 }),
+    page(result, 502),
+  ])
+    await assert.rejects(run("Plan requests", [response]));
+  for (const fields of [
+    { private: true },
+    { repository_url: "https://ignored.invalid/repos/a/b" },
+    { repository_url: "https://api.github.com/repos/a/.." },
+    { number: "1?x" },
+    { updated_at: now },
+  ])
+    await assert.rejects(
+      run("Plan requests", [
+        page({ ...result, items: [{ ...hit, ...fields }] }),
+      ]),
+    );
+});
+test("bounded Issue and PR excerpts through generated nodes", async () => {
+  const issue = await run("Plan requests", [
+    page({ ...result, items: [{ ...hit, pull_request: undefined }] }),
+  ]);
+  assert.equal(issue.length, 1);
+  const jobs = await run("Plan requests", [page(result)]);
+  assert.deepEqual(
+    jobs.map((j) => j.json.path),
+    [
+      "/repos/example/demo/issues/7/comments?per_page=5",
+      "/repos/example/demo/pulls/7/reviews?per_page=5",
+    ],
+  );
+  const previous = context["Plan requests"];
+  context["Plan requests"] = jobs;
+  try {
+    const comment = {
+      created_at: event.created_at,
+      body: "b".repeat(500),
+      user: { login: "excluded" },
+    };
+    const [item] = await run("Rank topics", [
+      page([comment, { ...comment, created_at: now }]),
+      page([{ submitted_at: event.created_at, body: "Feedback" }]),
+    ]);
+    const topic = JSON.parse(item.json.prompt);
+    assert.equal(topic.description.length, 600);
+    assert.deepEqual(topic.comments, ["b".repeat(300)]);
+    assert.deepEqual(topic.reviews, ["Feedback"]);
+    assert.doesNotMatch(item.json.prompt, /excluded|ignored/);
+    for (const pages of [
+      [page([])],
+      [page([]), page([], 429)],
+      [page(Array(6).fill(comment)), page([])],
+      [page([{}]), page([])],
+    ])
+      await assert.rejects(run("Rank topics", pages));
+  } finally {
+    context["Plan requests"] = previous;
+  }
 });
