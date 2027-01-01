@@ -1,5 +1,7 @@
 # caststage
 
+[![Coverage](https://9renpoto.github.io/caststage/coverage.svg)](https://github.com/9renpoto/caststage)
+
 The Japanese reading of caststage is **キャストステージ**.
 
 An inactive n8n template turns GitHub discussions into a Japanese
@@ -50,6 +52,8 @@ Roadmap includes optional pronunciation rules, Compose and Community Nodes integ
 
 <details>
 <summary>日本語</summary>
+
+[![カバレッジ](https://9renpoto.github.io/caststage/coverage.svg)](https://github.com/9renpoto/caststage)
 
 caststage（キャストステージ）は GitHub の議論を日本語の対談番組にする
 無効状態の n8n テンプレートです。独立したサービスの HTTP API を使い、
